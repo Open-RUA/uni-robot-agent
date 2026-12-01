@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a DexJoCo Direct profile for coordinated Panda wrist and Allegro finger
+  control with `move` and `hold`. Hybrid remains the default.
+
 - Share precise local-computation cancellation guidance across Clean, Direct,
   Hybrid and Code as Policy instead of limiting it to Code as Policy.
 

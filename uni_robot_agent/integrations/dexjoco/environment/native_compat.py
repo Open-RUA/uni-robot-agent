@@ -73,6 +73,15 @@ def hand_limits(env):
     return limits, controls
 
 
+def hand_drive_targets(env, limits):
+    import numpy as np
+
+    native = env.unwrapped
+    low, high = np.asarray(limits).T
+    effective = np.clip(native.data.ctrl[native._allegro_ctrl_ids], low, high)
+    return dict(zip(HAND_JOINTS, effective.tolist(), strict=True))
+
+
 def simulation_time(env):
     return float(env.unwrapped.data.time)
 

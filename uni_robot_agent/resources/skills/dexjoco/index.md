@@ -1,14 +1,17 @@
-# DexJoCo actor control
+# DexJoCo arm and hand control
 
-Use actor_act for a bounded manipulation phase with the active groups reported
-by its schema. The initial supported task is pick_bucket, using the right Panda
-arm with its Allegro hand. Review modes are student and stop; constraints are
-empty. No Direct or individual finger-control tools are provided.
+Inspect the front and wrist RGB views before acting on the `pick_bucket` task.
 
-Inspect all available RGB views before choosing a phase. Describe the local
-physical effect needed by the task without inventing coordinates or finger
-commands. A shorter actions_per_chunk gives more opportunities to observe and
-review; max_chunks bounds repeated inference under one instruction.
+In Direct, use `move` with the latest state version, an absolute world TCP pose
+and all sixteen named finger targets. Reuse the intended finger targets while
+moving an object. When available, use `hold` to maintain the entry wrist pose and finger drive
+targets. Inspect the returned state and images for tracking error or slip.
+
+In Hybrid, use `actor_act` for a bounded manipulation phase with the active
+groups reported by its schema. Describe the local physical effect you want.
+A shorter `actions_per_chunk` allows more frequent observation and review.
+`max_chunks` bounds repeated inference under one instruction. Review modes
+are student and stop, and constraints are empty.
 
 TCP targets and sixteen finger position targets are applied together. The hand
 has no single open/closed state. Contact, finger closure and target tracking alone

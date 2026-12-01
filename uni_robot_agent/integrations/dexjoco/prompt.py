@@ -5,9 +5,14 @@ from uni_robot_agent.context.prompt import Prompt, register_prompt_builder
 @register_prompt_builder("dexjoco")
 def build(context):
     episode = context.episode
+    control = (
+        "Use move for coordinated wrist and finger targets. If hold is available, use it to maintain them."
+        if context.tool_profile == "direct" else
+        "Use actor_act for bounded local phases and inspect fresh RGB observations to verify effects."
+    )
     prompt = Prompt(user=context.task or (episode.instruction if episode else ""), system=(
         "Control the described Panda arm and Allegro hand through the registered tools. "
-        "Use actor_act for bounded local phases and inspect fresh RGB observations to verify effects. "
+        f"{control} "
         "TCP poses are measured in the world frame, in metres and wxyz quaternion order. "
         "Finger proprioception is expressed in radians for the named joints. "
         "A requested pose, finger target, completed command or reviewer decision does not establish a grasp "
