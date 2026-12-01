@@ -1,10 +1,9 @@
-# DexJoCo Hybrid
+# DexJoCo
 
-DexJoCo connects the shared Hybrid tools to the native MuJoCo Panda/Allegro
-controller. The initial supported task is `pick_bucket`, with the publicly
-released task-specific Pi0.5 weights. Direct motion and EEF corrections are not
-available; actor execution supports optional student/stop review. The integration
-declares a `hybrid` tool profile containing skills, scene, Hybrid and episode tools.
+The `pick_bucket` task uses a Panda arm and an Allegro hand in MuJoCo. The
+default Hybrid profile runs the task-specific Pi0.5 actor with optional
+student/stop review. Direct lets the planner command the same native controller
+using wrist poses and named finger targets.
 `--action-profile hybrid` remains a legacy alias for `--tool-profile hybrid`.
 
 ## Sources and runtimes
@@ -26,7 +25,7 @@ environments and connect them through the existing HTTP services. The actor's
 upstream client has a conflicting NumPy metadata pin; the recipe records the
 specific compatibility exception rather than ignoring arbitrary dependency errors.
 
-## Prepare and launch
+## Prepare and launch Hybrid
 
 Install a version containing this integration. For an unreleased checkout,
 [build both distributions](deployment.md#prepare-an-unreleased-build), install
@@ -74,6 +73,22 @@ The example enables runtime skills, requires no SAM3 service, and sets a
 three-hour episode timeout with no planner turn limit. Reviewer configuration
 uses the existing Hybrid options; `--no-vla-review` disables the reviewer while
 keeping planner-directed actor calls and the same native step budget.
+
+## Run Direct
+
+Prepare the simulator with `uni-robot-agent setup --integration dexjoco`.
+With a planner model configured, launch a local episode using the simulator alone:
+
+```bash
+uni-robot-agent run --integration dexjoco --task pick_bucket --seed 0 \
+  --deploy local --tool-profile direct --model MODEL --no-depth --no-sam3
+```
+
+Use `move` with the current state version, an absolute world TCP pose (metres,
+wxyz quaternion) for `right_arm`, and all sixteen named `right_hand` targets in
+radians. Check the returned tracking errors and RGB images after each move.
+Use `hold` to maintain the entry wrist pose and current finger drive targets
+for a specified number of control periods.
 
 ## Physical contracts
 

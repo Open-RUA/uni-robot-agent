@@ -18,15 +18,15 @@ checkpoints remain separate.
 | `rmbench` | Memory-dependent dual-arm manipulation, Direct control | [Pinned RMBench runtime and assets](rmbench.md) |
 | `calvin` | Single-task Panda episodes, Direct control | [Pinned CALVIN environment and annotations](calvin.md) |
 | `robolab` | RoboLab DROID, Direct scalar-gripper control | Prepared RoboLab/Isaac environment; RGB cameras |
-| `dexjoco` | MuJoCo Panda/Allegro manipulation through Hybrid | Pinned DexJoCo environment and an identified OpenPI actor |
+| `dexjoco` | MuJoCo Panda/Allegro manipulation through Direct or Hybrid | Pinned DexJoCo environment; Hybrid adds an identified OpenPI actor |
 | `behavior` | Experimental R1Pro wheeled mobile manipulation through Hybrid | [BEHAVIOR runtime/assets and OpenPI actor](behavior.md) |
 | `isaaclab_arena` | Experimental G1 humanoid loco-manipulation through Hybrid | [Arena runtime/assets and GR00T actor](isaaclab_arena.md) |
 | `navila` | Experimental Go2 quadruped navigation through Hybrid | [NaVILA-Bench runtime/scenes and NaVILA actor bridge](navila.md) |
 
-Each integration composes its supported tools. RoboDojo, RoboUse and RoboLab
+Each integration composes its supported tools. RoboDojo, RoboUse, RoboLab and DexJoCo
 provide Direct and Hybrid profiles; Hybrid requires an admitted controller and
 actor binding. LIBERO-Plus, LIBERO-PRO, RoboTwin, RMBench and CALVIN provide Direct
-only. DexJoCo, BEHAVIOR, Arena and NaVILA provide Hybrid with scene, skill and
+only. BEHAVIOR, Arena and NaVILA provide Hybrid with scene, skill and
 episode tools, without Direct gripper tools. Actor STOP yields to the planner,
 which decides when to call `finish`; native termination and metrics remain
 authoritative.
@@ -300,15 +300,11 @@ actor binding and no SAM3 binding.
 
 ## DexJoCo
 
-`--integration dexjoco` connects a prepared native device episode to the shared
-Hybrid tools. The first admitted task is `pick_bucket`, using the public
-single-arm Pi0.5 checkpoint. The binding maps measured TCP/finger state and
-absolute TCP/finger actions to one coordinated native control step. The native
-OSC and Allegro controllers retain their original physics and task budget.
-
-The integration requires Hybrid and exposes actor execution with optional
-student/stop review. Direct motion and geometric action corrections are not
-provided. Official task success is recorded only at finalization. See
+The `pick_bucket` task uses the native Panda and Allegro controllers to apply
+a wrist pose and sixteen finger targets together. Hybrid, the default profile,
+runs the single-arm Pi0.5 actor with optional student/stop review. Direct
+exposes `move` and `hold` to the planner and only requires the simulator.
+The native task evaluator determines success at finalization. See
 [DexJoCo setup and validation](dexjoco.md) for exact support and baseline limits.
 
 ## Model bindings and backends

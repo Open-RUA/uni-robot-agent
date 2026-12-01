@@ -24,6 +24,7 @@ from .native_compat import (
     REVISION,
     TASK,
     camera_frames,
+    hand_drive_targets,
     hand_limits,
     simulation_time,
 )
@@ -47,7 +48,8 @@ class DexJoCoAdapter:
                     capabilities=["coordinated_step"],
                     metadata={"controller": "native_osc", "quaternion_order": "wxyz"}),
                 DeviceDescription(name="right_hand", kind="hand", joint_names=list(HAND_JOINTS),
-                    joint_limits=limits, control_frame="right_hand", capabilities=["coordinated_step"],
+                    joint_limits=limits, control_frame="right_hand",
+                    capabilities=["coordinated_step", "joint_targets_rad"],
                     metadata={"controller": "native_position", "target_limit_policy": "clip",
                               "actuator_target_limits": self.control_limits}),
                 DeviceDescription(name="robot", kind="assembly", capabilities=["coordinated_step"],
@@ -75,7 +77,8 @@ class DexJoCoAdapter:
         pose = Pose(position=values[:3].tolist(), quaternion=values[3:7].tolist())
         self.measured = {
             "right_arm": {"control_pose": pose.model_dump(mode="json")},
-            "right_hand": {"joint_positions_rad": dict(zip(HAND_JOINTS, values[7:].tolist(), strict=True))},
+            "right_hand": {"joint_positions_rad": dict(zip(HAND_JOINTS, values[7:].tolist(), strict=True)),
+                           "joint_targets_rad": hand_drive_targets(self.env, self.control_limits)},
         }
         self.frames = camera_frames(self.env, observation)
         self.measured_at = time.time()
