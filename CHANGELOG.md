@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Read archived Web monitor snapshots as UTF-8 so recorded camera frames
+  remain visible when labels or snapshot state contain non-ASCII text.
+
 - Read saved Web monitor metadata as UTF-8 so non-ASCII task names and
   outcomes display correctly regardless of the system locale.
 
