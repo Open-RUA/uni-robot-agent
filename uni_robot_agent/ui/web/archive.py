@@ -37,13 +37,13 @@ class ArchivedSnapshots:
                 if not meta.resolve().is_relative_to(directory):
                     continue
                 try:
-                    ref = json.loads(meta.read_text())
+                    ref = json.loads(meta.read_text(encoding='utf-8'))
                     if ref.get('media_type') != 'application/json':
                         continue
                     payload = meta.with_suffix('')
                     if not payload.resolve().is_relative_to(directory):
                         continue
-                    item = json.loads(payload.read_text())
+                    item = json.loads(payload.read_text(encoding='utf-8'))
                     if (isinstance(item, dict) and item.get('artifact_type') == 'environment_snapshot'
                             and item.get('schema_version') == 2):
                         snapshots.append(dict(item, snapshot_id=payload.name))
