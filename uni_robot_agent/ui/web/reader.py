@@ -28,12 +28,14 @@ class JsonLines:
             stat = self.path.stat()
         except FileNotFoundError:
             return False
+        changed = False
         if stat.st_ino != self.inode or stat.st_size < self.offset:
+            # Discarding consumed lines changes the projection even before a new line is complete.
+            changed = self.offset > 0
             self.offset = 0
             self.records = []
             self.errors = 0
             self.inode = stat.st_ino
-        changed = False
         with self.path.open('rb') as stream:
             stream.seek(self.offset)
             while line := stream.readline():
@@ -91,8 +93,7 @@ class RunReader:
                         continue
                     seen.add(key)
                     ordered.append(record)
-                if metadata['result']:
-                    self.archive.load(ordered)
+                self.archive.load(ordered if metadata['result'] else ())
                 snapshots = sorted(self.archive.records + self.frames.records, key=lambda s: s.get('captured_at') or 0)
                 self.state = project(ordered, snapshots,
                     metadata, self.root.name)

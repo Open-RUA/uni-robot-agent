@@ -12,15 +12,17 @@ class ArchivedSnapshots:
         self.scopes = tuple(Path(p).resolve() for p in scopes) or (self.root,)
         self.records = []
         self.media = {}
-        self.loaded = False
+        self._linked = set()
 
     def load(self, events):
-        if self.loaded:
-            return
-        self.loaded = True
         # A shared snapshot identity establishes ownership; directory proximity does not.
         linked = {e['output']['snapshot_id'] for e in events
                   if isinstance(e.get('output'), dict) and e['output'].get('snapshot_id')}
+        if linked == self._linked:
+            return
+        self._linked = linked
+        self.records = []
+        self.media = {}
         if not linked:
             return
         candidates = set()
