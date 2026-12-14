@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- Refresh the Web monitor when a log is truncated or replaced, even before
-  the next complete line arrives. Archived frames follow the current run's
-  snapshot references when events arrive after the result.
+- Refresh the Web monitor when a log is truncated, removed or replaced,
+  even before the next complete line arrives. Archived frames follow the
+  current run's snapshot references when events arrive after the result.
 
 - Read archived Web monitor snapshots as UTF-8 so recorded camera frames
   remain visible when labels or snapshot state contain non-ASCII text.

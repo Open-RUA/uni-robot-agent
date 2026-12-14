@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import threading
 import time
@@ -23,20 +24,26 @@ class JsonLines:
         self.records = []
         self.errors = 0
 
+    def _reset(self, inode: int | None) -> bool:
+        # Discarding consumed lines changes the projection even without a new complete line.
+        changed = self.offset > 0
+        self.offset = 0
+        self.records = []
+        self.errors = 0
+        self.inode = inode
+        return changed
+
     def refresh(self):
         try:
-            stat = self.path.stat()
+            stream = self.path.open('rb')
         except FileNotFoundError:
-            return False
-        changed = False
-        if stat.st_ino != self.inode or stat.st_size < self.offset:
-            # Discarding consumed lines changes the projection even before a new line is complete.
-            changed = self.offset > 0
-            self.offset = 0
-            self.records = []
-            self.errors = 0
-            self.inode = stat.st_ino
-        with self.path.open('rb') as stream:
+            return self._reset(None) if self.inode is not None else False
+        with stream:
+            # A writer may rotate the path between a separate stat and open.
+            stat = os.fstat(stream.fileno())
+            changed = False
+            if stat.st_ino != self.inode or stat.st_size < self.offset:
+                changed = self._reset(stat.st_ino)
             stream.seek(self.offset)
             while line := stream.readline():
                 # The writer may still be appending the last JSON record.
