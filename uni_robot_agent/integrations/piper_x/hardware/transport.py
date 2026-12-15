@@ -207,6 +207,48 @@ class PassiveCan:
         self.bus.close()
 
 
+def _install_checked_can_send(comm):
+    """Require a successful host write for each frame before the SDK can send the next."""
+    bus = comm.send_bus
+    sdk_send, bus_send = comm.send, bus.send
+    current = threading.local()
+
+    def observe_write(msg, timeout=None):
+        tracked = getattr(current, "frame", None) is msg
+        try:
+            result = bus_send(msg, timeout=timeout)
+        except Exception as error:
+            if tracked:
+                current.error = error
+            raise
+        if tracked:
+            current.returned = True
+        return result
+
+    def checked_send(msg, timeout=None):
+        if comm.send_bus is not bus:
+            raise RuntimeError("CAN transmit channel changed before frame submission")
+        current.frame, current.returned, current.error = msg, False, None
+        try:
+            # Keep vendor disconnect handling and bound time spent ahead of a stop.
+            result = sdk_send(msg, timeout=.05)
+            if not current.returned or current.error is not None:
+                # The SDK may swallow ENOBUFS/ENETDOWN. Its shared last_error can
+                # be cleared by either a received frame or the next transmitted one.
+                detail = f": {current.error}" if current.error is not None else ""
+                raise RuntimeError(
+                    f"CAN frame 0x{msg.arbitration_id:03X} host write unconfirmed{detail}"
+                ) from current.error
+            return result
+        finally:
+            current.frame = current.error = None
+
+    # Only this SDK connection is instrumented. Receive and shutdown stay with
+    # the vendor bus, including when receive and transmit share the same object.
+    bus.send = observe_write
+    comm.send = checked_send
+
+
 class SdkWriter:
     """Writes only after commissioning. Never enable, reset or select a new mode.
 
@@ -244,11 +286,7 @@ class SdkWriter:
             self.arm.set_auto_set_motion_mode_enabled(False)
             self.arm.set_joint_limits_enabled(True)
             self.arm.connect()
-            # Bound the SDK's public communication send operation. Its default
-            # timeout is None; a stop must not wait indefinitely behind CAN I/O.
-            comm = self.arm.get_context().get_comm()
-            send = comm.send
-            comm.send = lambda msg, timeout=None: send(msg, timeout=.05)
+            _install_checked_can_send(self.arm.get_context().get_comm())
             # The SDK discards firmware fragments until its receive FPS is positive.
             deadline = time.monotonic() + 2.
             while self.arm.get_fps() <= 0:

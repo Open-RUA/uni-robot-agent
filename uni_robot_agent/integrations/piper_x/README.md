@@ -442,6 +442,15 @@ the report. Native tracking, collision, freshness and stopping checks continue
 throughout the operation. Interrupted operations retain their hold evidence in
 receipts and shared gripper feedback.
 
+The SDK writer checks each CAN frame submitted through the SDK connection.
+It verifies that the corresponding host bus write returned successfully
+even when the SDK catches a send error. An unconfirmed write interrupts the batch before the next
+target frame or gripper command. The native group-stop path then handles the
+uncertain outcome without retrying the original target. The same check applies
+to measured-position holds. A host write receipt does not attest to delivery,
+controller acceptance, or arrival at the target. No commissioning thresholds
+or recovery permissions change.
+
 SocketCAN feedback uses kernel RX timestamps converted to the host monotonic
 clock. The background receiver and the caller drain the same nonblocking socket
 under one lock. A read can consume a fresh burst itself. It must observe the
