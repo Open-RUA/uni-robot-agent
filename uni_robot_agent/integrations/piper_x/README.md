@@ -426,6 +426,13 @@ Native settling now uses its independent configuration in both validation
 profiles. Collision-mode installations that used the strictest motion profile
 for native completion should explicitly set their desired settle tolerances.
 
+For each arm, the first group command in `command_trace` includes `start_evidence`.
+It records the planning feedback, the first path knot in radians, the preflight
+recheck and the feedback used before dispatch. The `arrival` entry includes the
+last feedback used for settling. The samples retain their original timestamps
+and the controller's target-reached flag when available. They do not establish
+which target the controller accepted. No extra device reads are performed.
+
 A fully open target waits for measured calibrated opening within tolerance
 through the same confirmation interval. Closing and intermediate targets retain
 tool-side opening feedback. A truncated path that has only submitted an

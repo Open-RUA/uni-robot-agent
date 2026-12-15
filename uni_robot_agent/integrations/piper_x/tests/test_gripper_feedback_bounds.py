@@ -33,6 +33,7 @@ def test_group_path_normalizes_gripper_feedback_before_dispatch(monkeypatch, lef
         return {
             "joints_rad": joints[name], "agx_gripper": {"width_m": widths[name]},
             "timing": {"received_monotonic_ns": str(time.monotonic_ns())}, "moving": False,
+            "controller_target_reached": False,
         }
 
     body = arms.ArmBody.__new__(arms.ArmBody)
@@ -93,9 +94,30 @@ def test_group_path_normalizes_gripper_feedback_before_dispatch(monkeypatch, lef
         result = body.invoke(names, "move_eef_group", params, cancel=cancel, progress=Mock())
         assert result["requested_targets_reached"]
         assert result["command_ticks"] == 6
+        for name in names:
+            rows = [r for r in result["command_trace"] if r["arm"] == name]
+            start = rows[0]["start_evidence"]
+            assert rows[0]["tick"] == 1
+            assert all("start_evidence" not in r for r in rows[1:])
+            assert start["planning"]["joints_rad"] == start["path_start_rad"] == [0.] * 6
+            assert start["pre_send"]["joints_rad"] == rows[0]["measured_start_rad"]
+            arrival = result["arrival"][name]
+            assert arrival["verified"] and arrival["feedback"]["controller_target_reached"] is False
+            times = [int(r["timing"]["received_monotonic_ns"])
+                     for r in (start["planning"], start["recheck"], start["pre_send"], arrival["feedback"])]
+            assert times == sorted(times)
         left_writes = body._writers["left"].gripper.move_gripper_m.call_args_list
         right_writes = body._writers["right"].gripper.move_gripper_m.call_args_list
         assert [call.kwargs["value"] for call in left_writes] == [left_target * .1] * 6
         assert right_writes[0].kwargs["value"] == pytest.approx(.1 / 6)
         assert right_writes[-1].kwargs["value"] == pytest.approx(.1)
     body._stop_all.assert_not_called()
+
+
+def test_joint_sample_preserves_unknown_flag_and_copies_feedback():
+    data = {"joints_rad": np.zeros(6), "timing": {"received_monotonic_ns": "10"}}
+    sample = arms._joint_sample(data)
+    data["joints_rad"][3] = .01
+    data["timing"]["received_monotonic_ns"] = "11"
+    assert sample == {"joints_rad": [0.] * 6, "timing": {"received_monotonic_ns": "10"},
+                      "controller_target_reached": None}

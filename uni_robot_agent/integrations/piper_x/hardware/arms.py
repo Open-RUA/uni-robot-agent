@@ -31,6 +31,12 @@ from .transport import FeedbackUnavailable, PassiveCan, SdkWriter
 from uni_robot_agent.integrations.piper_x.environment.kinematics import Kinematics, distance, from_eef
 
 
+def _joint_sample(data: dict) -> dict:
+    """Snapshot measured joints and their original timing for the operation receipt."""
+    return {"joints_rad": list(map(float, data["joints_rad"])), "timing": dict(data["timing"]),
+            "controller_target_reached": data.get("controller_target_reached")}
+
+
 class ArmBody:
     data_origin = "physical"
 
@@ -603,9 +609,16 @@ class ArmBody:
                             command = gripper_start[name] + gripper_fraction * (targets[name]["gripper_opening"] - gripper_start[name])
                             opening = c.gripper_closed_m + command * (c.gripper_open_m - c.gripper_closed_m)
                             record = {"arm": name, "tick": tick, "ticks": ticks,
-                                "sent_realtime_ns": str(time.time_ns()), "target_joints_rad": q.tolist(),
-                                "opening_m": opening, "measured_start_rad": measured_tick[name].tolist(),
-                                "send_outcome": "unknown"}
+                                "target_joints_rad": q.tolist(), "opening_m": opening,
+                                "measured_start_rad": measured_tick[name].tolist(), "send_outcome": "unknown"}
+                            if tick == 1:
+                                record["start_evidence"] = {
+                                    "planning": _joint_sample(before[name]),
+                                    "path_start_rad": list(map(float, path[0][name])),
+                                    "recheck": _joint_sample(current[name]),
+                                    "pre_send": _joint_sample(actual[name]),
+                                }
+                            record["sent_realtime_ns"] = str(time.time_ns())
                             command_trace.append(record)
                             submitted = True
                             if name not in monitors:
@@ -662,6 +675,7 @@ class ArmBody:
                             settled = window.update(stamp, stamp >= final_sent_at and
                                 data["moving"] is False and within)
                             arrivals[n] = {"verified": settled, **errors,
+                                "feedback": _joint_sample(data),
                                 "feedback_samples": window.samples, "sample_conditions": dict(arrival_observations[n]),
                                 "moving": data["moving"], "feedback_age_s": data.get("age_s"),
                                 "controller_target_reached": data.get("controller_target_reached")}
