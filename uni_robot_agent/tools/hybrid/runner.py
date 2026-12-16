@@ -7,6 +7,7 @@ from uuid import uuid4
 from uni_robot_agent.artifacts.actor import ActorArchive
 from uni_robot_agent.execution import current_execution_id
 from uni_robot_agent.execution.correlation import current_call
+from uni_robot_agent.services.environment.client import EnvironmentRequestError
 from uni_robot_agent.services.environment.contracts import (
     CaptureRequest,
     RequestRejected,
@@ -20,6 +21,15 @@ from .execution import execute_prefix
 def actor_action_limits(binding):
     maximum = min(binding.action_horizon, binding.capabilities.max_actions)
     return min(binding.capabilities.default_actions, maximum), maximum
+
+
+def _preflight_failure(error: Exception) -> bool:
+    """Only classify errors raised before the first execution prefix."""
+    if isinstance(error, EnvironmentRequestError):
+        receipt = error.error
+        return (receipt.execution_status == "not_started"
+                and not receipt.details.get("requires_operator_recovery"))
+    return not getattr(error, "execution_uncertain", False)
 
 
 class ActorRunner:
@@ -52,6 +62,7 @@ class ActorRunner:
                    "error": None, "artifact_error": None}
         archive = ActorArchive(episode.output, session_id, episode.storage_errors)
         stage = "actor"
+        entered_execution = False
         try:
             for index in range(max_chunks):
                 stage = "actor"
@@ -125,6 +136,8 @@ class ActorRunner:
                     rows = binding.plan(proposal, decision, scope)
                     if len(rows) != decision["steps"]:
                         raise ValueError("Compiled plan does not match the selected sample budget")
+                    # Sticky across chunks: zero completed samples do not prove nothing ran.
+                    entered_execution = True
                     result = execute_prefix(episode, binding, rows, expected_state_version=proposal.state_version)
                     feedback = result.public()
                 summary["executed_actions"] += feedback["executed_actions"]
@@ -158,6 +171,8 @@ class ActorRunner:
                     break
         except Exception as error:  # noqa: BLE001 - preserve partial execution and archive its outcome
             summary.update(stop_reason="error", error_type=type(error).__name__, error_stage=stage)
+            if not entered_execution and not episode.env.uncertain and _preflight_failure(error):
+                summary["failed_before_execution"] = True
             summary["error"] = archive.error or f"{stage.capitalize()} failed: {type(error).__name__}: {error}"
         finally:
             summary["execution_uncertain"] |= episode.env.uncertain

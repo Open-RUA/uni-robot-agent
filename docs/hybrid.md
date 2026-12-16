@@ -43,6 +43,13 @@ commands. Counts of completed policy samples and acknowledged commands remain
 separate from elapsed duration and partial/unknown execution. A timed action may
 have executed partly without incrementing a completed-command counter.
 
+In replanning mode, a capture, prediction, review or planning failure before
+the first execution prefix fails the call without requiring operator recovery
+when execution is known not to have started. This includes a capture error
+reported as `not_started`, but not a lost environment receipt, a partial
+execution or an explicit operator block. The distinction applies to the
+whole call, not just the last chunk. No command is retried automatically.
+
 ## Profiles and admitted bindings
 
 Actor v3 declares a numeric or symbolic profile. Numeric profiles retain

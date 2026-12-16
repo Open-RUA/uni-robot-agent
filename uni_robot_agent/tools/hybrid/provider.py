@@ -3,6 +3,7 @@ from uni_robot_agent.execution.scheduler import ToolExecutionPolicy
 from uni_robot_agent.tools.presentation import state_for_model
 from uni_robot_agent.tools.scene.perception import snapshot_images, snapshot_metadata
 from uni_robot_agent.tools.toolkit import (
+    ActionOutcome,
     ToolOutput,
     ToolProvider,
     ToolSpec,
@@ -94,7 +95,10 @@ class HybridTools(ToolProvider):
         except Exception as error:  # noqa: BLE001 - surface optional image persistence failures
             image_error = f"{type(error).__name__}: {error}"
         uncertain = summary["execution_uncertain"]
-        return ToolOutput(success=summary["error"] is None, error=summary["error"], extra={
+        action = None
+        if summary.get("failed_before_execution") and not uncertain:
+            action = ActionOutcome(complete=False, executed="none")
+        return ToolOutput(success=summary["error"] is None, error=summary["error"], action=action, extra={
             "state": state_for_model(self.episode.state.model_dump(mode="json")),
             "remaining_steps": self.episode.remaining_steps,
             "execution": {**{key: summary[key] for key in ("executed_actions", "chunks_executed", "acknowledged_commands",
