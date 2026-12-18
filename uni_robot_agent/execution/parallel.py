@@ -57,7 +57,6 @@ class ParallelToolExecutor(ToolExecutor):
         self._queue_lock = threading.Lock()
         self._queue_listeners: list[QueueSnapshotListener] = []
         self._job_calls = {}
-        self._reported_cancellations = set()
         self._registry = JobRegistry()
         self._scheduler = ResourceScheduler(
             self._registry,
@@ -305,9 +304,7 @@ class ParallelToolExecutor(ToolExecutor):
     def _emit_queue_snapshot(self, snapshot: dict[str, Any]) -> None:
         with self._queue_lock:
             listeners = tuple(self._queue_listeners)
-            cancelled = [job for job in self._registry.list()
-                         if job.status == "cancelled" and job.job_id not in self._reported_cancellations]
-            self._reported_cancellations.update(job.job_id for job in cancelled)
+            cancelled = self._registry.take_cancellations()
         from uni_robot_agent.execution.correlation import call_context
         for job in cancelled:
             identity = self._job_calls.get(job.job_id, {})

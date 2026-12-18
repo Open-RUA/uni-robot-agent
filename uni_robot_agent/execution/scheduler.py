@@ -72,6 +72,9 @@ class JobRegistry:
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._jobs: dict[str, JobRecord] = {}
+        # Index the same records without walking retained results on every notification.
+        self._active: dict[str, JobRecord] = {}
+        self._pending_cancellations: list[JobRecord] = []
 
     def create(
         self,
@@ -87,6 +90,7 @@ class JobRegistry:
         )
         with self._lock:
             self._jobs[job.job_id] = job
+            self._active[job.job_id] = job
         return job
 
     def get(self, job_id: str) -> JobRecord | None:
@@ -100,12 +104,24 @@ class JobRegistry:
             if job is not None and job.done.is_set():
                 self._jobs.pop(job_id, None)
 
-    def list(self, resource_key: str | None = None) -> list[JobRecord]:
+    def list(self, resource_key: str | None = None, *, active_only: bool = False) -> list[JobRecord]:
         with self._lock:
-            jobs = list(self._jobs.values())
+            jobs = list((self._active if active_only else self._jobs).values())
         if resource_key is not None:
             jobs = [job for job in jobs if job.resource_key == resource_key]
         return sorted(jobs, key=lambda job: job.created_at)
+
+    def take_cancellations(self) -> list[JobRecord]:
+        """Consume each cancellation once, even if a synchronous waiter discarded the job."""
+        with self._lock:
+            cancelled, self._pending_cancellations = self._pending_cancellations, []
+        return sorted(cancelled, key=lambda job: job.created_at)
+
+    def _finish(self, job: JobRecord) -> None:
+        """Publish the terminal state under the registry lock before waking waiters."""
+        job.finished_at = time.time()
+        self._active.pop(job.job_id, None)
+        job.done.set()
 
     def mark_running(self, job_id: str) -> bool:
         with self._lock:
@@ -123,16 +139,14 @@ class JobRegistry:
             job = self._jobs[job_id]
             job.status = "succeeded"
             job.result = result
-            job.finished_at = time.time()
-            job.done.set()
+            self._finish(job)
 
     def fail(self, job_id: str, error: str) -> None:
         with self._lock:
             job = self._jobs[job_id]
             job.status = "failed"
             job.error = error
-            job.finished_at = time.time()
-            job.done.set()
+            self._finish(job)
 
     def cancel_if_queued(self, job_id: str, *, reason: str = "cancelled_by_request") -> bool:
         with self._lock:
@@ -142,8 +156,8 @@ class JobRegistry:
             job.status = "cancelled"
             job.cancellation = {"no_execution": True, "execution_status": "cancelled_before_dispatch", "reason": reason}
             job.queue_position = None
-            job.finished_at = time.time()
-            job.done.set()
+            self._pending_cancellations.append(job)
+            self._finish(job)
             return True
 
     def set_queue_positions(self, job_ids: list[str]) -> None:
@@ -254,7 +268,7 @@ class ResourceScheduler:
     def cancel_pending(self, resource_key: str, tool_names: set[str] | None, *, reason: str) -> list[JobRecord]:
         """Cancel queued work (of the named tools, or all), keeping each receipt; running jobs are untouched."""
         with self._lock:
-            cancelled = [job for job in self._registry.list(resource_key)
+            cancelled = [job for job in self._registry.list(resource_key, active_only=True)
                          if (tool_names is None or job.tool_name in tool_names)
                          and self._registry.cancel_if_queued(job.job_id, reason=reason)]
             queue = self._queues.get(resource_key)
@@ -294,13 +308,11 @@ class ResourceScheduler:
 
     def active_snapshot(self) -> dict[str, Any]:
         """Return current jobs for the status view; events retain historical results."""
-        jobs = [
-            job.summary()
-            for job in self._registry.list()
-            if job.status in {"queued", "running"}
-        ]
         resources: dict[str, dict[str, list[dict[str, Any]]]] = {}
-        for job in jobs:
+        for record in self._registry.list(active_only=True):
+            job = record.summary()
+            if job["status"] not in {"queued", "running"}:
+                continue  # The job finished after we took the list.
             state = resources.setdefault(
                 job["resource"], {"running": [], "queued": []},
             )
