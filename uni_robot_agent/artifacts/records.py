@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Iterator
 
+from uni_robot_agent.telemetry.handoffs import ActorHandoff, actor_handoffs
 from uni_robot_agent.artifacts.run import read_result_json
 from uni_robot_agent.telemetry.replanning import ReplanSummary, summarize_replans
 
@@ -64,6 +65,10 @@ class RunRecord:
             for line in stream:
                 if line.strip():
                     yield json.loads(line)
+
+    def actor_handoffs(self) -> list[ActorHandoff]:
+        """Inspect executed actor-to-Direct gripper transitions offline."""
+        return actor_handoffs(self.events())
 
     def replan_summary(self) -> ReplanSummary:
         """Summarize recorded replan requirements without replaying any actions."""
