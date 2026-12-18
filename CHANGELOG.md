@@ -9,6 +9,9 @@
 - Apply `observation_window` to observation profile images and allow
   `get_latest_observation` before the first capture.
 
+- Count queue time toward the actor and perception batching window. With
+  zero wait, already queued requests can still share a batch.
+
 - Read archived Web monitor snapshots as UTF-8 so recorded camera frames
   remain visible when labels or snapshot state contain non-ASCII text.
 

@@ -181,6 +181,12 @@ before waiting on a future, so a busy model does not create an unbounded pool of
 waiting inference threads. Health and information routes remain independent of
 the model's work queue.
 
+The batching window (`max_wait_ms`) starts when the first request in a batch
+enters the queue. Time behind earlier inference counts toward that window.
+At zero or after expiry, the worker can still group already queued requests
+up to `max_batch_size` without waiting. Use `max_batch_size = 1` to disable
+batching. This is not a timeout on inference or a deadline for completion.
+
 Different actor sessions can form one compatible native model batch; requests
 within a session stay ordered. The OpenPI adapter preserves the seeded JAX RNG
 sequence per session.

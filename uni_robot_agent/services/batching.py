@@ -26,6 +26,7 @@ class BatchStats:
 class _Pending(Generic[RequestT, ResponseT]):
     request: RequestT
     future: Future[ResponseT]
+    enqueued_at: float
 
 
 class BatchQueueFull(RuntimeError):
@@ -79,14 +80,13 @@ class BatchWorker(Generic[RequestT, ResponseT]):
     def enqueue(self, request: RequestT) -> Future[ResponseT]:
         """Admit work without blocking an HTTP event loop or growing an executor queue."""
         future: Future[ResponseT] = Future()
-        pending = _Pending(request=request, future=future)
         with self._state_lock:
             if self._closed:
                 raise BatchWorkerClosed("batch worker is closed")
             # Once admitted, model work must finish even if its HTTP waiter disconnects.
             future.set_running_or_notify_cancel()
             try:
-                self._queue.put_nowait(pending)
+                self._queue.put_nowait(_Pending(request, future, time.monotonic()))
             except queue.Full as exc:
                 raise BatchQueueFull("backend request queue is full") from exc
             self._total_requests += 1
@@ -114,26 +114,27 @@ class BatchWorker(Generic[RequestT, ResponseT]):
             if first is self._stop:
                 self._queue.task_done()
                 return
+            assert isinstance(first, _Pending)
             batch = [first]
-            deadline = time.monotonic() + self._max_wait_s
+            deadline = first.enqueued_at + self._max_wait_s
             should_stop = False
             while len(batch) < self._max_batch_size:
+                # Time spent behind earlier inference counts. A zero budget still
+                # lets us collect work already queued without delaying dispatch.
                 remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
                 try:
-                    item = self._queue.get(timeout=remaining)
+                    item = self._queue.get(timeout=remaining) if remaining > 0 else self._queue.get_nowait()
                 except queue.Empty:
                     break
                 if item is self._stop:
                     self._queue.task_done()
                     should_stop = True
                     break
+                assert isinstance(item, _Pending)
                 batch.append(item)
 
-            pending_batch = [item for item in batch if isinstance(item, _Pending)]
-            self._execute(pending_batch)
-            for _ in pending_batch:
+            self._execute(batch)
+            for _ in batch:
                 self._queue.task_done()
             if should_stop:
                 return
