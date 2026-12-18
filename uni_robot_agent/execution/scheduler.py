@@ -109,8 +109,9 @@ class JobRegistry:
 
     def mark_running(self, job_id: str) -> bool:
         with self._lock:
-            job = self._jobs[job_id]
-            if job.status == "cancelled":
+            # A synchronous waiter can discard a cancelled job between pop and dispatch.
+            job = self._jobs.get(job_id)
+            if job is None or job.status != "queued":
                 return False
             job.status = "running"
             job.started_at = time.time()
@@ -136,8 +137,8 @@ class JobRegistry:
 
     def cancel_if_queued(self, job_id: str, *, reason: str = "cancelled_by_request") -> bool:
         with self._lock:
-            job = self._jobs[job_id]
-            if job.status != "queued":
+            job = self._jobs.get(job_id)
+            if job is None or job.status != "queued":
                 return False
             job.status = "cancelled"
             job.cancellation = {"no_execution": True, "execution_status": "cancelled_before_dispatch", "reason": reason}
@@ -201,6 +202,8 @@ class ResourceScheduler:
         with self._lock:
             if self._closed:
                 raise RuntimeError("resource scheduler is closed")
+            if job.done.is_set():  # Cancelled between registration and submission.
+                return
             queue = self._queues.setdefault(job.resource_key, deque())
             queue.append((job.job_id, fn))
             job.queue_position = len(queue)
@@ -246,10 +249,22 @@ class ResourceScheduler:
             self._notify()
 
     def cancel(self, job_id: str) -> bool:
-        cancelled = self._registry.cancel_if_queued(job_id)
-        if cancelled:
-            self._notify()
-        return cancelled
+        with self._lock:
+            job = self._registry.get(job_id)
+            if job is None or not self._registry.cancel_if_queued(job_id):
+                return False
+            self._remove_queued(job.resource_key, {job_id})
+        self._notify()
+        return True
+
+    def _remove_queued(self, resource_key: str, ids: set[str]) -> None:
+        """Unlink cancelled work under the scheduler lock, preserving the worker's deque."""
+        queue = self._queues.get(resource_key)
+        if queue and ids:
+            retained = [(jid, fn) for jid, fn in queue if jid not in ids]
+            queue.clear()
+            queue.extend(retained)
+            self._refresh_positions(resource_key)
 
     def cancel_pending(self, resource_key: str, tool_names: set[str] | None, *, reason: str) -> list[JobRecord]:
         """Cancel queued work (of the named tools, or all), keeping each receipt; running jobs are untouched."""
@@ -257,13 +272,7 @@ class ResourceScheduler:
             cancelled = [job for job in self._registry.list(resource_key)
                          if (tool_names is None or job.tool_name in tool_names)
                          and self._registry.cancel_if_queued(job.job_id, reason=reason)]
-            queue = self._queues.get(resource_key)
-            if queue is not None:
-                ids = {job.job_id for job in cancelled}
-                retained = [(jid, fn) for jid, fn in queue if jid not in ids]
-                queue.clear()
-                queue.extend(retained)
-                self._refresh_positions(resource_key)
+            self._remove_queued(resource_key, {job.job_id for job in cancelled})
         self._notify()
         return cancelled
 
