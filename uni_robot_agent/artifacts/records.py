@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from uni_robot_agent.artifacts.run import read_result_json
-from uni_robot_agent.telemetry.replanning import ReplanSummary, summarize_replans
+from uni_robot_agent.telemetry.replanning import ReplanCost, ReplanSummary, replan_costs, summarize_replans
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,10 @@ class RunRecord:
     def replan_summary(self) -> ReplanSummary:
         """Summarize recorded replan requirements without replaying any actions."""
         return summarize_replans(self.events())
+
+    def replan_costs(self) -> list[ReplanCost]:
+        """Read per-job time, step and tool overhead from the saved trajectory."""
+        return replan_costs(self.events())
 
     def artifact(self, relative_path: str) -> Path:
         path = (self.session_dir / relative_path).resolve()
