@@ -161,9 +161,7 @@ class ArtifactStore:
                 cached = self._bytes.pop(artifact_id, None)
                 if cached is not None:
                     self._memory_bytes -= len(cached)
-                while self._memory_bytes > self._max_memory_bytes and self._bytes:
-                    _, evicted = self._bytes.popitem(last=False)
-                    self._memory_bytes -= len(evicted)
+                self._trim_cache()
                 self._ready.notify_all()
         except Exception as error:
             self._failed(artifact_id, error)
@@ -174,7 +172,19 @@ class ArtifactStore:
             self._metadata[artifact_id].update(
                 persistence="failed", persistence_error=f"{type(error).__name__}: {error}",
             )
+            self._trim_cache()
             self._ready.notify_all()
+
+    def _trim_cache(self) -> None:
+        """Keep pending bytes readable: the writer already holds them until it finishes."""
+        if self._memory_bytes <= self._max_memory_bytes:
+            return
+        for artifact_id in list(self._bytes):
+            if self._metadata[artifact_id]["persistence"] == "pending":
+                continue
+            self._memory_bytes -= len(self._bytes.pop(artifact_id))
+            if self._memory_bytes <= self._max_memory_bytes:
+                break
 
     @staticmethod
     def _atomic_write(path: Path, data: bytes) -> None:

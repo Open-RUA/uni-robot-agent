@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep queued camera frames readable from memory while earlier artifacts finish
+  saving, even when the write backlog exceeds the cache budget.
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Add offline `RunRecord.replan_summary()` to count failed jobs with explicit
