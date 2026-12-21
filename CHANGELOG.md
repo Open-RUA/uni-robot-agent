@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Keep queued camera frames readable from memory while earlier artifacts finish
-  saving, even when the write backlog exceeds the cache budget.
+  saving, even when the write backlog exceeds the cache budget. Apply the cache
+  budget only to non-pending bytes so failed writes can still be read when they fit.
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Add offline `RunRecord.replan_summary()` to count failed jobs with explicit

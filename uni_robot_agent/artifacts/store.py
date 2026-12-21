@@ -176,14 +176,18 @@ class ArtifactStore:
             self._ready.notify_all()
 
     def _trim_cache(self) -> None:
-        """Keep pending bytes readable: the writer already holds them until it finishes."""
-        if self._memory_bytes <= self._max_memory_bytes:
+        """Budget only non-pending bytes; the writer already holds pending payloads."""
+        cache_bytes = sum(len(data) for artifact_id, data in self._bytes.items()
+                          if self._metadata[artifact_id]["persistence"] != "pending")
+        if cache_bytes <= self._max_memory_bytes:
             return
         for artifact_id in list(self._bytes):
             if self._metadata[artifact_id]["persistence"] == "pending":
                 continue
-            self._memory_bytes -= len(self._bytes.pop(artifact_id))
-            if self._memory_bytes <= self._max_memory_bytes:
+            cached = self._bytes.pop(artifact_id)
+            self._memory_bytes -= len(cached)
+            cache_bytes -= len(cached)
+            if cache_bytes <= self._max_memory_bytes:
                 break
 
     @staticmethod
