@@ -109,6 +109,39 @@ sharing a principal name. An `estop` without an explicit device selection acts
 only on that credential's allowed devices. Native aggregate health details are
 omitted for device-scoped credentials.
 
+### Review fixed-board captures offline
+
+Use the Piper-X extra with OpenCV 4.x to compare wrist and overhead camera
+estimates before commissioning. This file-only command reads saved views and
+writes a new JSON report. It opens no device connections and leaves the
+deployment manifest unchanged.
+
+```bash
+python -m uni_robot_agent.integrations.piper_x.offline.fixed_board \
+  --left captures/left --right captures/right --out review.json \
+  --squares 4 5 --square-m 0.040 --marker-m 0.030
+```
+
+Each arm directory contains one subdirectory per view. Save the synchronized,
+rectified images as `top.png` and `left.png` or `right.png`. In `capture.npz`,
+provide numeric 3×3 intrinsics `K_top` and `K_left` or `K_right` (`K_wrist` is
+also accepted), and `flange` as xyz in metres followed by a unit xyzw
+quaternion in the arm base frame. The example uses a 4×5 ChArUco target
+with the `DICT_4X4_50` dictionary. Each view needs at least ten detected markers
+and twelve ChArUco corners in both images.
+
+Keep the board fixed within each arm session and the overhead camera fixed
+across both sessions. Provide at least three complete views per arm with
+rotations about two or more independent axes. Use varied poses for a reliable
+estimate. The report uses `T_left_from_right = T_left_top @ inverse(T_right_top)`
+to map right-base coordinates into the left base. Wrist transforms map camera
+coordinates into flange coordinates.
+
+The solver compares five OpenCV hand-eye methods by board-origin RMS spread.
+Both this spread and the overhead corner residual use the fitted views.
+Validate accuracy on independent measurements and reconcile flange and
+grasp-site frames before using any estimate for commissioning.
+
 ## Start an episode
 
 Run each Body in its own native-runtime terminal; these instance names match
