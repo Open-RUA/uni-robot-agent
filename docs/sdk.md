@@ -250,6 +250,34 @@ trajectory; Claude records native model exchanges but currently reports that SFT
 export is not implemented. This does not turn a successful agent run into a failed
 episode. Check `record["train_error"]` separately from the official outcome.
 
+### Inspect Hybrid gripper handoffs offline
+
+```python
+handoffs = record.actor_handoffs()
+for row in handoffs:
+    print(row.actor_ids, row.last_assessment, row.direct_tools, row.native_steps, row.elapsed_s)
+print("Episode verdict:", record.result["task_success"])
+```
+
+Each row links a streak of `actor_act` results with completed samples to the
+immediately following streak of Direct gripper results (`move`, `grasp`,
+`release`, `hold`) with accepted commands. This works independently of the
+execution mode. Only sequenced results are considered, grouped by session and
+deduplicated by execution ID. Observations and explicit no-execution receipts
+are ignored. Missing execution IDs or uncertain action results break a streak.
+This is not a classifier for arbitrary device tools.
+
+`direct_ids` correspond to `direct_tools`. Native steps sum the Direct receipts;
+elapsed wall time spans the last actor result through the last Direct result,
+including planning and observations. Missing step counts or missing/reversed
+endpoint times give `None` for that metric. These are observed costs, not
+overhead relative to a counterfactual run.
+
+`last_assessment` is the last actor call's reported execution status, not an
+environment verdict. A switch need not imply failure or recovery. Compare runs
+with matched tasks, seeds and budgets, counting the official outcome **once per
+episode**, even for multiple switches. Check storage errors before analysis.
+
 ### Inspect replan readiness offline
 
 For a saved [replanning](architecture.md#execution-modes) run:

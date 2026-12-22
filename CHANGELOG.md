@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Inspect executed actor-to-Direct gripper handoffs and their observed costs
+  offline with `RunRecord.actor_handoffs()`.
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Remove individually cancelled jobs from resource queues immediately and keep
