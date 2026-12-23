@@ -91,11 +91,21 @@ def mask_geometry_quality(geometry: dict, *, workspace_bounds=None) -> dict:
 
 
 def _calibration(frame: CameraFrame):
-    if frame.depth_m is None or frame.intrinsic_K is None or frame.T_world_from_optical is None:
+    if frame.depth_m is None:
+        raise ValueError("This snapshot has no aligned depth and camera calibration")
+    if frame.intrinsic_K is None or frame.T_world_from_optical is None:
         raise ValueError("This snapshot has no aligned depth and camera calibration")
     depth = np.asarray(frame.depth_m, dtype=np.float64)
-    intrinsic = np.asarray(frame.intrinsic_K, dtype=np.float64)
-    extrinsic = np.asarray(frame.T_world_from_optical, dtype=np.float64)
+    intrinsic, extrinsic = _validate_camera_calibration(
+        frame.intrinsic_K, frame.T_world_from_optical,
+    )
+
+    return depth, intrinsic, extrinsic
+
+
+def _validate_camera_calibration(intrinsic_K, T_world_from_optical):
+    intrinsic = np.asarray(intrinsic_K, dtype=np.float64)
+    extrinsic = np.asarray(T_world_from_optical, dtype=np.float64)
     if (intrinsic.shape != (3, 3) or extrinsic.shape != (4, 4)
             or not np.isfinite(intrinsic).all() or not np.isfinite(extrinsic).all()):
         raise ValueError("Camera calibration must contain finite K [3,3] and optical-to-world [4,4]")
@@ -109,7 +119,7 @@ def _calibration(frame: CameraFrame):
             or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5)
             or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5)):
         raise ValueError("Invalid rigid optical-to-world transform")
-    return depth, intrinsic, extrinsic
+    return intrinsic, extrinsic
 
 
 def _pixels(values, shape):
