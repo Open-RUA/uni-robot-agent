@@ -274,6 +274,30 @@ that a new action ran or that the task succeeded. Check `unmatched_ready`
 without a job ID, including inline actions, or unusable readiness reports)
 before comparing recordings. Missing IDs are never inferred from timestamps.
 
+For a breakdown per identified job:
+
+```python
+for cost in record.replan_costs():
+    print(cost.failed_job_id, cost.status, cost.time_to_ready_s, cost.native_step_delta,
+          cost.observations, cost.refused_calls, cost.cancelled_jobs)
+```
+
+Each row is keyed by `session_id` and `failed_job_id`, with status `ready`,
+`unresolved` or `operator_required`. Time runs from the first original failure
+result to the first successful readiness result in event sequence order.
+It uses wall-clock timestamps (including waiting), not simulator time.
+The step delta compares the two reported native
+step counters and excludes the failed action itself. It does not measure
+subsequent corrective moves or isolate concurrent activity. Missing or decreasing
+counters or timestamps give `None` for that metric. Without an ordered pair
+of results (including unresolved and operator-blocked jobs), both are `None`.
+
+Counts use explicit reports for each failed job: distinct observation executions
+with snapshots, refused calls with a sequence number and `reason=replan_required`,
+and distinct cancelled job IDs listed on the original failure. They are not
+executed motions. Unrelated calls are not attributed by timestamp. These are
+observed costs, not an estimate of how many actions a successful run would save.
+
 ## View SDK results
 
 Use the same directory viewer after finalization:

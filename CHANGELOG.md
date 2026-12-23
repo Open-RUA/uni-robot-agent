@@ -8,6 +8,8 @@
   the worker serving later jobs if a cancelled synchronous result is discarded.
 - Add offline `RunRecord.replan_summary()` to count failed jobs with explicit
   replan readiness, unresolved requirements and operator blocks.
+- Report time to replan readiness, native step changes and tool overhead by
+  failed job with `RunRecord.replan_costs()`.
 - Apply `observation_window` to observation profile images and allow
   `get_latest_observation` before the first capture.
 
