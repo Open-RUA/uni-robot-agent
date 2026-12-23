@@ -91,14 +91,35 @@ def mask_geometry_quality(geometry: dict, *, workspace_bounds=None) -> dict:
 
 
 def _calibration(frame: CameraFrame):
-    if frame.depth_m is None or frame.intrinsic_K is None or frame.T_world_from_optical is None:
+    if frame.depth_m is None:
+        raise ValueError("This snapshot has no aligned depth and camera calibration")
+    if frame.intrinsic_K is None or frame.T_world_from_optical is None:
         raise ValueError("This snapshot has no aligned depth and camera calibration")
     depth = np.asarray(frame.depth_m, dtype=np.float64)
-    intrinsic = np.asarray(frame.intrinsic_K, dtype=np.float64)
-    extrinsic = np.asarray(frame.T_world_from_optical, dtype=np.float64)
+    intrinsic, extrinsic = _validate_camera_calibration(
+        frame.intrinsic_K, frame.T_world_from_optical,
+    )
+
+    return depth, intrinsic, extrinsic
+
+
+def _validate_camera_calibration(intrinsic_K, T_world_from_optical):
+    intrinsic = np.asarray(intrinsic_K, dtype=np.float64)
+    extrinsic = np.asarray(T_world_from_optical, dtype=np.float64)
+    if (intrinsic.shape != (3, 3) or extrinsic.shape != (4, 4)
+            or not np.isfinite(intrinsic).all() or not np.isfinite(extrinsic).all()):
+        raise ValueError("Camera calibration must contain finite K [3,3] and optical-to-world [4,4]")
     if intrinsic[0, 0] <= 0 or intrinsic[1, 1] <= 0:
         raise ValueError("Camera focal lengths must be positive")
-    return depth, intrinsic, extrinsic
+    if (abs(np.linalg.det(intrinsic)) < 1e-12
+            or not np.allclose(intrinsic[2], [0, 0, 1], atol=1e-6)):
+        raise ValueError("Invalid pinhole camera intrinsic matrix")
+    rotation = extrinsic[:3, :3]
+    if (not np.allclose(extrinsic[3], [0, 0, 0, 1], atol=1e-6)
+            or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5)
+            or not np.isclose(np.linalg.det(rotation), 1.0, atol=1e-5)):
+        raise ValueError("Invalid rigid optical-to-world transform")
+    return intrinsic, extrinsic
 
 
 def _pixels(values, shape):
@@ -121,9 +142,9 @@ def _world_points(depth, intrinsic, extrinsic, pixels):
     valid = np.isfinite(z) & (z > 0)
     # Avoid invalid-depth arithmetic; validity remains explicit for every requested pixel.
     z = np.where(valid, z, 0.0)
-    x = (cols - intrinsic[0, 2]) * z / intrinsic[0, 0]
-    y = (rows - intrinsic[1, 2]) * z / intrinsic[1, 1]
-    optical = np.stack([x, y, z, np.ones_like(z)], axis=-1)
+    rays = np.linalg.solve(intrinsic, np.stack([cols, rows, np.ones_like(z)]))
+    optical_xyz = (rays * (z / rays[2])).T
+    optical = np.concatenate([optical_xyz, np.ones((len(z), 1))], axis=1)
     world = (optical @ extrinsic.T)[:, :3]
     return world, valid & np.isfinite(world).all(axis=1)
 

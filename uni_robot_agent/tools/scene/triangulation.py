@@ -3,7 +3,7 @@ from itertools import combinations
 
 import numpy as np
 
-from uni_robot_agent.tools.scene.geometry import _pixels
+from uni_robot_agent.tools.scene.geometry import _pixels, _validate_camera_calibration
 
 MIN_RAY_ANGLE_DEG = 1.0
 MAX_REPROJECTION_ERROR_PX = 3.0
@@ -22,15 +22,10 @@ def triangulate(frames, pixels):
         uv = _pixels([pixel], frame.rgb.shape[:2])[0][::-1].astype(float)
         if frame.intrinsic_K is None or frame.T_world_from_optical is None:
             raise ValueError("Triangulation requires snapshot K and optical-to-world calibration")
-        k, t = np.asarray(frame.intrinsic_K, dtype=float), np.asarray(frame.T_world_from_optical, dtype=float)
-        if (k.shape != (3, 3) or t.shape != (4, 4)
-                or not np.isfinite(k).all() or not np.isfinite(t).all()
-                or k[0, 0] <= 0 or k[1, 1] <= 0 or abs(np.linalg.det(k)) < 1e-12
-                or not np.allclose(k[2], [0, 0, 1], atol=1e-6)
-                or not np.allclose(t[3], [0, 0, 0, 1], atol=1e-6)
-                or not np.allclose(t[:3, :3].T @ t[:3, :3], np.eye(3), atol=1e-5)
-                or not np.isclose(np.linalg.det(t[:3, :3]), 1, atol=1e-5)):
-            raise ValueError("Invalid pinhole K or rigid optical-to-world transform")
+        try:
+            k, t = _validate_camera_calibration(frame.intrinsic_K, frame.T_world_from_optical)
+        except ValueError:
+            raise ValueError("Invalid pinhole K or rigid optical-to-world transform") from None
         if frame.calibration and frame.calibration.get("status") not in (None, "valid"):
             raise ValueError("Snapshot camera calibration is not valid")
         ray = t[:3, :3] @ np.linalg.solve(k, np.r_[uv, 1.])

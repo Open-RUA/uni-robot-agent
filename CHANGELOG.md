@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject invalid camera intrinsics and non-rigid extrinsics before depth-based
+  3D projection, and unproject pixels with the full intrinsic matrix.
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Remove individually cancelled jobs from resource queues immediately and keep
