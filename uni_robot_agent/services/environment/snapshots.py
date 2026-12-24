@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import math
 import threading
+from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -94,11 +96,31 @@ class SnapshotStore:
         self._lock = threading.RLock()
         self._latest: str | None = None
         self._records: list[str] = []
+        self._history_rgb: OrderedDict[tuple[tuple[int, ...], bytes], str] = OrderedDict()
 
     def _put_rgb(self, rgb: np.ndarray) -> dict:
         stream = io.BytesIO()
         Image.fromarray(rgb).save(stream, format="PNG")
         return self.artifacts.put_bytes(stream.getvalue(), "image/png")
+
+    def _history_image(self, rgb: np.ndarray) -> dict:
+        # Frame IDs can be reused across captures. Key only on frozen RGB
+        # content and dimensions, never the sample's identity or timestamp.
+        key = (rgb.shape, hashlib.sha256(np.ascontiguousarray(rgb)).digest())
+        with self._lock:
+            artifact_id = self._history_rgb.get(key)
+            if artifact_id is not None:
+                self._history_rgb.move_to_end(key)
+        if artifact_id is not None:
+            # Pending writes may have completed or failed since the last snapshot.
+            return self.artifacts.describe(artifact_id)
+
+        ref = self._put_rgb(rgb)
+        with self._lock:
+            self._history_rgb[key] = ref["artifact_id"]
+            if len(self._history_rgb) > 4096:
+                self._history_rgb.popitem(last=False)
+        return ref
 
     def publish(self, observation: CapturedObservation, *, record: bool = False) -> dict:
         observation = observation.freeze()
@@ -139,7 +161,7 @@ class SnapshotStore:
                     entries.append({"frame_id": sample.frame_id, "captured_at": sample.captured_at,
                                     "simulation_time_s": sample.simulation_time_s,
                                     "state_version": sample.state_version,
-                                    "rgb": self._put_rgb(sample.frame.rgb)})
+                                    "rgb": self._history_image(sample.frame.rgb)})
                     seen.add(sample.frame_id)
                     previous = sample
                 history[name] = entries
