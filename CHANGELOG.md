@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Avoid repeated PNG encoding when publishing overlapping camera histories
+  such as NaVILA's, without changing the recorded frames or snapshot format.
+
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Remove individually cancelled jobs from resource queues immediately and keep
