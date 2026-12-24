@@ -20,6 +20,9 @@
 - Read saved Web monitor metadata as UTF-8 so non-ASCII task names and
   outcomes display correctly regardless of the system locale.
 
+- Avoid unnecessary operator recovery in replanning mode when a Hybrid call
+  fails before entering its first execution prefix with no execution uncertainty.
+
 - Bound derived observation images such as repeated localization overlays in
   `observation_window`, while retaining their numerical results and artifacts.
   Configure the per-snapshot limit with
