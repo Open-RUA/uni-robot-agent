@@ -128,7 +128,7 @@ class SnapshotStore:
         # Encoding and persistence run after copying; native buffers are no longer accessed.
         for name, frame in observation.cameras.items():
             cameras[name] = {
-                "rgb": self._put_rgb(frame.rgb),
+                "rgb": self._history_image(frame.rgb) if name in observation.history else self._put_rgb(frame.rgb),
                 "image_size": list(frame.rgb.shape[:2]),
                 "depth_m": None if frame.depth_m is None else self.artifacts.put_array(frame.depth_m),
                 "intrinsic_K": None if frame.intrinsic_K is None else frame.intrinsic_K.tolist(),
