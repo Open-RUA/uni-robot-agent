@@ -193,6 +193,11 @@ history with explicitly marked black images. The pinned native capture phase is
 0, 0.02, 0.52, 1.02, ... seconds, so its latest history frame can be older than the
 current snapshot. Sampling only at actor-call boundaries is not equivalent.
 
+For overlapping histories, the snapshot store reuses PNG artifact IDs for
+identical RGB pixels and dimensions. This does not subsample the history:
+each capture retains its own frame ID, timestamps and state version. The
+bounded lookup stores neither image buffers nor persistence state.
+
 With `--record-native-frames` on the direct environment server, PNGs and
 `native/native-frames/index.jsonl` retain tick 0 after warmup and every executed
 50 Hz control tick. Each index row includes `native_tick` (also named `tick`),

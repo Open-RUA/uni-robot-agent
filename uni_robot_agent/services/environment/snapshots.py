@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import math
 import threading
+from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,6 +17,8 @@ import numpy as np
 from PIL import Image
 
 from uni_robot_agent.artifacts.store import ArtifactStore
+
+_MAX_HISTORY_FRAMES = 4096
 
 
 @dataclass(frozen=True)
@@ -94,16 +98,40 @@ class SnapshotStore:
         self._lock = threading.RLock()
         self._latest: str | None = None
         self._records: list[str] = []
+        self._history_rgb: OrderedDict[tuple[tuple[int, ...], bytes], str] = OrderedDict()
+
+    def _put_rgb(self, rgb: np.ndarray) -> dict:
+        stream = io.BytesIO()
+        Image.fromarray(rgb).save(stream, format="PNG")
+        return self.artifacts.put_bytes(stream.getvalue(), "image/png")
+
+    def _history_image(self, rgb: np.ndarray) -> dict:
+        # Frame IDs can be reused across captures. Key only on frozen RGB
+        # content and dimensions, never the sample's identity or timestamp.
+        key = (rgb.shape, hashlib.sha256(np.ascontiguousarray(rgb)).digest())
+        with self._lock:
+            artifact_id = self._history_rgb.get(key)
+            if artifact_id is not None:
+                self._history_rgb.move_to_end(key)
+        if artifact_id is not None:
+            # Pending writes may have completed or failed since the last snapshot.
+            return self.artifacts.describe(artifact_id)
+
+        ref = self._put_rgb(rgb)
+        with self._lock:
+            self._history_rgb[key] = ref["artifact_id"]
+            # Leave room for a distinct current frame alongside a full history.
+            if len(self._history_rgb) > _MAX_HISTORY_FRAMES + 1:
+                self._history_rgb.popitem(last=False)
+        return ref
 
     def publish(self, observation: CapturedObservation, *, record: bool = False) -> dict:
         observation = observation.freeze()
         cameras = {}
         # Encoding and persistence run after copying; native buffers are no longer accessed.
         for name, frame in observation.cameras.items():
-            stream = io.BytesIO()
-            Image.fromarray(frame.rgb).save(stream, format="PNG")
             cameras[name] = {
-                "rgb": self.artifacts.put_bytes(stream.getvalue(), "image/png"),
+                "rgb": self._history_image(frame.rgb) if name in observation.history else self._put_rgb(frame.rgb),
                 "image_size": list(frame.rgb.shape[:2]),
                 "depth_m": None if frame.depth_m is None else self.artifacts.put_array(frame.depth_m),
                 "intrinsic_K": None if frame.intrinsic_K is None else frame.intrinsic_K.tolist(),
@@ -124,7 +152,7 @@ class SnapshotStore:
         if observation.history:
             history = {}
             for name, samples in observation.history.items():
-                if name not in cameras or not 1 <= len(samples) <= 4096:
+                if name not in cameras or not 1 <= len(samples) <= _MAX_HISTORY_FRAMES:
                     raise ValueError("History requires a declared camera and 1..4096 real frames")
                 entries, seen, previous = [], set(), None
                 for sample in samples:
@@ -133,12 +161,10 @@ class SnapshotStore:
                     if previous is not None and (sample.simulation_time_s <= previous.simulation_time_s
                                                  or sample.state_version < previous.state_version):
                         raise ValueError("History must follow simulation time and state ordering")
-                    stream = io.BytesIO()
-                    Image.fromarray(sample.frame.rgb).save(stream, format="PNG")
                     entries.append({"frame_id": sample.frame_id, "captured_at": sample.captured_at,
                                     "simulation_time_s": sample.simulation_time_s,
                                     "state_version": sample.state_version,
-                                    "rgb": self.artifacts.put_bytes(stream.getvalue(), "image/png")})
+                                    "rgb": self._history_image(sample.frame.rgb)})
                     seen.add(sample.frame_id)
                     previous = sample
                 history[name] = entries
