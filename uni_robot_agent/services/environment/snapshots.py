@@ -18,6 +18,8 @@ from PIL import Image
 
 from uni_robot_agent.artifacts.store import ArtifactStore
 
+_MAX_HISTORY_FRAMES = 4096
+
 
 @dataclass(frozen=True)
 class CameraFrame:
@@ -118,7 +120,8 @@ class SnapshotStore:
         ref = self._put_rgb(rgb)
         with self._lock:
             self._history_rgb[key] = ref["artifact_id"]
-            if len(self._history_rgb) > 4096:
+            # Leave room for a distinct current frame alongside a full history.
+            if len(self._history_rgb) > _MAX_HISTORY_FRAMES + 1:
                 self._history_rgb.popitem(last=False)
         return ref
 
@@ -149,7 +152,7 @@ class SnapshotStore:
         if observation.history:
             history = {}
             for name, samples in observation.history.items():
-                if name not in cameras or not 1 <= len(samples) <= 4096:
+                if name not in cameras or not 1 <= len(samples) <= _MAX_HISTORY_FRAMES:
                     raise ValueError("History requires a declared camera and 1..4096 real frames")
                 entries, seen, previous = [], set(), None
                 for sample in samples:
