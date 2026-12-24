@@ -95,15 +95,18 @@ class SnapshotStore:
         self._latest: str | None = None
         self._records: list[str] = []
 
+    def _put_rgb(self, rgb: np.ndarray) -> dict:
+        stream = io.BytesIO()
+        Image.fromarray(rgb).save(stream, format="PNG")
+        return self.artifacts.put_bytes(stream.getvalue(), "image/png")
+
     def publish(self, observation: CapturedObservation, *, record: bool = False) -> dict:
         observation = observation.freeze()
         cameras = {}
         # Encoding and persistence run after copying; native buffers are no longer accessed.
         for name, frame in observation.cameras.items():
-            stream = io.BytesIO()
-            Image.fromarray(frame.rgb).save(stream, format="PNG")
             cameras[name] = {
-                "rgb": self.artifacts.put_bytes(stream.getvalue(), "image/png"),
+                "rgb": self._put_rgb(frame.rgb),
                 "image_size": list(frame.rgb.shape[:2]),
                 "depth_m": None if frame.depth_m is None else self.artifacts.put_array(frame.depth_m),
                 "intrinsic_K": None if frame.intrinsic_K is None else frame.intrinsic_K.tolist(),
@@ -133,12 +136,10 @@ class SnapshotStore:
                     if previous is not None and (sample.simulation_time_s <= previous.simulation_time_s
                                                  or sample.state_version < previous.state_version):
                         raise ValueError("History must follow simulation time and state ordering")
-                    stream = io.BytesIO()
-                    Image.fromarray(sample.frame.rgb).save(stream, format="PNG")
                     entries.append({"frame_id": sample.frame_id, "captured_at": sample.captured_at,
                                     "simulation_time_s": sample.simulation_time_s,
                                     "state_version": sample.state_version,
-                                    "rgb": self.artifacts.put_bytes(stream.getvalue(), "image/png")})
+                                    "rgb": self._put_rgb(sample.frame.rgb)})
                     seen.add(sample.frame_id)
                     previous = sample
                 history[name] = entries
