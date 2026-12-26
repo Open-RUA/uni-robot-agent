@@ -136,8 +136,8 @@ class JobTools(ToolProvider):
                 all_succeeded = False
                 continue
 
-            item = job.summary()
-            if job.status in {"queued", "running"}:
+            item = self._registry.summary(job)
+            if item["status"] in {"queued", "running"}:
                 all_done = False
                 all_succeeded = False
             else:
@@ -159,7 +159,7 @@ class JobTools(ToolProvider):
         ))
 
     def list_tool_jobs(self) -> ExecutionResult:
-        jobs = [job.summary() for job in self._registry.list()]
+        jobs = self._registry.summaries()
         return self._completed(ToolOutput(extra={"jobs": jobs}))
 
     def cancel_tool(self, job_id: str) -> ExecutionResult:
@@ -169,12 +169,13 @@ class JobTools(ToolProvider):
         cancelled = self._scheduler.cancel(job_id)
         if cancelled and self._on_result_read is not None:
             self._on_result_read(job)
+        status = "cancelled" if cancelled else self._registry.summary(job)["status"]
         return self._completed(ToolOutput(
             success=cancelled,
-            error=None if cancelled else f"Job is already {job.status}",
+            error=None if cancelled else f"Job is already {status}",
             extra={
                 "job_id": job_id,
-                "status": "cancelled" if cancelled else job.status,
+                "status": status,
             },
         ))
 
@@ -203,14 +204,16 @@ class JobTools(ToolProvider):
         """Translate scheduler state into the public runtime result contract."""
         if job is None:
             return self._missing_job(missing_id)
-        if job.status in {"queued", "running"}:
+        summary = self._registry.summary(job)
+        status = summary["status"]
+        if status in {"queued", "running"}:
             return self._execution_result(
-                status="running",
+                status=status,
                 job_id=job.job_id,
                 resource_key=job.resource_key,
-                queue_position=job.queue_position,
+                queue_position=summary["queue_position"],
             )
-        if job.status == "succeeded":
+        if status == "succeeded":
             output = job.result
             if not isinstance(output, ToolOutput):
                 output = ToolOutput(success=False, error="Background job returned an invalid result")
@@ -233,7 +236,7 @@ class JobTools(ToolProvider):
             )
             output = ToolOutput(
                 success=False,
-                error=job.error or f"Job {job.status}",
+                error=job.error or f"Job {status}",
                 extra={**extra, **job.cancellation},
             )
         if self._on_result_read is not None:

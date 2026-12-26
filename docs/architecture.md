@@ -236,9 +236,15 @@ Each `ToolExecutionPolicy` selects a return mode (`immediate` or `background`)
 and placement (`exclusive` or `parallel`). Exclusive jobs enter a FIFO resource
 queue in submission order. A background reply may acknowledge enqueueing,
 rather than completed motion. Use `wait_for_tool`, `wait_for_tools` or
-`get_tool_result` to inspect completion. Cancelling queued work does not
-interrupt a running physical action; `cancel_tool` and `flush_queue` return a
-receipt for each cancelled job.
+`get_tool_result` to inspect completion. These controls and SDK polling
+distinguish `queued` from `running`. Each response reads a job's status and
+queue position together. A queued job can have no FIFO position, for example
+while waiting for a parallel worker or between dequeue and dispatch.
+A batch wait can observe different jobs at different times.
+Only queued jobs can be cancelled, and a job may start between
+inspection and cancellation. Check the receipt from `cancel_tool` or
+`flush_queue` to confirm which jobs were cancelled. A cancellation recorded
+during shutdown stays terminal even if submission subsequently fails.
 
 ### Execution modes
 
