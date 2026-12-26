@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Report `queued` for jobs awaiting dispatch in `get_tool_result` and
+  `wait_for_tool` when its wait expires before the job starts.
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Remove individually cancelled jobs from resource queues immediately and keep

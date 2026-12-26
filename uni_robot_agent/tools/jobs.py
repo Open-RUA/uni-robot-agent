@@ -203,14 +203,15 @@ class JobTools(ToolProvider):
         """Translate scheduler state into the public runtime result contract."""
         if job is None:
             return self._missing_job(missing_id)
-        if job.status in {"queued", "running"}:
+        status = job.status
+        if status in {"queued", "running"}:
             return self._execution_result(
-                status="running",
+                status=status,
                 job_id=job.job_id,
                 resource_key=job.resource_key,
                 queue_position=job.queue_position,
             )
-        if job.status == "succeeded":
+        if status == "succeeded":
             output = job.result
             if not isinstance(output, ToolOutput):
                 output = ToolOutput(success=False, error="Background job returned an invalid result")
@@ -233,7 +234,7 @@ class JobTools(ToolProvider):
             )
             output = ToolOutput(
                 success=False,
-                error=job.error or f"Job {job.status}",
+                error=job.error or f"Job {status}",
                 extra={**extra, **job.cancellation},
             )
         if self._on_result_read is not None:
