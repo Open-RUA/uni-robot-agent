@@ -57,6 +57,7 @@ class ParallelToolExecutor(ToolExecutor):
         self._queue_lock = threading.Lock()
         self._queue_listeners: list[QueueSnapshotListener] = []
         self._job_calls = {}
+        self._early_cancellations: set[str] = set()
         self._registry = JobRegistry()
         self._scheduler = ResourceScheduler(
             self._registry,
@@ -112,8 +113,6 @@ class ParallelToolExecutor(ToolExecutor):
         job = self._registry.wait(job_id, timeout)
         if job is None:
             raise KeyError(job_id)
-        if job.status in {"queued", "running"}:
-            return ExecutionResult.accepted(job.job_id, job.resource_key, job.status, job.queue_position)
         return self._controls.result_for(job, include_job_metadata=False)
 
     def cancel_job(self, job_id: str) -> bool:
@@ -155,9 +154,17 @@ class ParallelToolExecutor(ToolExecutor):
         submitted = self._on_submit(policy)
         call_context = copy_context()
         from uni_robot_agent.execution.correlation import current_call
-        with self._queue_lock:
-            self._job_calls[job.job_id] = current_call()
         self.emit_execution("queued", job.job_id, name, arguments, policy.resource_key, job_id=job.job_id)
+        # The job can be cancelled as soon as it is registered. Publish queued
+        # first, without holding the queue lock across event callbacks.
+        with self._queue_lock:
+            cancelled = job.job_id in self._early_cancellations
+            if cancelled:
+                self._early_cancellations.remove(job.job_id)
+            else:
+                self._job_calls[job.job_id] = current_call()
+        if cancelled:
+            self.emit_execution("cancelled", job.job_id, name, arguments, policy.resource_key, job_id=job.job_id)
         try:
             self._scheduler.submit(
                 job,
@@ -167,9 +174,9 @@ class ParallelToolExecutor(ToolExecutor):
                 concurrency=policy.concurrency,
             )
         except Exception as exc:
-            self._registry.fail(job.job_id, f"{type(exc).__name__}: {exc}")
-            self.emit_execution("finished", job.job_id, name, arguments, policy.resource_key,
-                                job_id=job.job_id, success=False, error=str(exc))
+            if self._registry.fail(job.job_id, f"{type(exc).__name__}: {exc}"):
+                self.emit_execution("finished", job.job_id, name, arguments, policy.resource_key,
+                                    job_id=job.job_id, success=False, error=str(exc))
             if policy.return_mode == "background":
                 return self._controls.result_for(job)
             result = self._controls.result_for(job, include_job_metadata=False)
@@ -181,11 +188,12 @@ class ParallelToolExecutor(ToolExecutor):
 
         # Read the registry: a submitted job may already be running or complete.
         # Inferring state from its static policy would expose stale state to the agent.
+        summary = self._registry.summary(job)
         return ExecutionResult.accepted(
             job.job_id,
             policy.resource_key,
-            job.status,
-            job.queue_position,
+            summary["status"],
+            summary["queue_position"],
         )
 
     def _wait_immediate(self, job_id):
@@ -304,10 +312,15 @@ class ParallelToolExecutor(ToolExecutor):
     def _emit_queue_snapshot(self, snapshot: dict[str, Any]) -> None:
         with self._queue_lock:
             listeners = tuple(self._queue_listeners)
-            cancelled = self._registry.take_cancellations()
+            cancelled = []
+            for job in self._registry.take_cancellations():
+                identity = self._job_calls.get(job.job_id)
+                if identity is None:
+                    self._early_cancellations.add(job.job_id)
+                else:
+                    cancelled.append((job, identity))
         from uni_robot_agent.execution.correlation import call_context
-        for job in cancelled:
-            identity = self._job_calls.get(job.job_id, {})
+        for job, identity in cancelled:
             with call_context(identity.get("call_id", ""), identity.get("batch_id", "")):
                 self.emit_execution("cancelled", job.job_id, job.tool_name, job.arguments,
                                     job.resource_key, job_id=job.job_id)

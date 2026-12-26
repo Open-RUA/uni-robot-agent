@@ -97,6 +97,19 @@ class JobRegistry:
         with self._lock:
             return self._jobs.get(job_id)
 
+    def summary(self, job: JobRecord) -> dict[str, Any]:
+        """Read one job's status and related fields under the transition lock."""
+        with self._lock:
+            return job.summary()
+
+    def summaries(self, resource_key: str | None = None, *, active_only: bool = False) -> list[dict[str, Any]]:
+        """Read queue positions together so a dequeue cannot renumber jobs mid-list."""
+        with self._lock:
+            jobs = self._active if active_only else self._jobs
+            rows = [job.summary() for job in jobs.values()
+                    if resource_key is None or job.resource_key == resource_key]
+        return sorted(rows, key=lambda row: row["created_at"])
+
     def discard(self, job_id: str) -> None:
         """Remove completed internal jobs created only for synchronous queueing."""
         with self._lock:
@@ -142,12 +155,16 @@ class JobRegistry:
             job.result = result
             self._finish(job)
 
-    def fail(self, job_id: str, error: str) -> None:
+    def fail(self, job_id: str, error: str) -> bool:
+        """Record a failure unless shutdown or cancellation already finished the job."""
         with self._lock:
             job = self._jobs[job_id]
+            if job.done.is_set():
+                return False
             job.status = "failed"
             job.error = error
             self._finish(job)
+            return True
 
     def cancel_if_queued(self, job_id: str, *, reason: str = "cancelled_by_request") -> bool:
         with self._lock:
@@ -161,8 +178,10 @@ class JobRegistry:
             self._finish(job)
             return True
 
-    def set_queue_positions(self, job_ids: list[str]) -> None:
+    def set_queue_positions(self, job_ids: list[str], *, dequeued: str | None = None) -> None:
         with self._lock:
+            if dequeued is not None and (job := self._jobs.get(dequeued)) is not None:
+                job.queue_position = None
             for position, job_id in enumerate(job_ids, 1):
                 job = self._jobs.get(job_id)
                 if job and job.status == "queued":
@@ -220,7 +239,6 @@ class ResourceScheduler:
                 return
             queue = self._queues.setdefault(job.resource_key, deque())
             queue.append((job.job_id, fn))
-            job.queue_position = len(queue)
             condition = self._wakeups.setdefault(
                 job.resource_key, threading.Condition(self._lock)
             )
@@ -247,7 +265,7 @@ class ResourceScheduler:
                 if self._closed and not queue:
                     return
                 job_id, fn = queue.popleft()
-                self._refresh_positions(resource_key)
+                self._refresh_positions(resource_key, dequeued=job_id)
             self._notify()
             self._run(job_id, fn)
 
@@ -310,18 +328,12 @@ class ResourceScheduler:
                 name: [job_id for job_id, _ in self._queues.get(name, ())]
                 for name in resources
             }
-        return {
-            "queues": queues,
-            "jobs": [job.summary() for job in self._registry.list(resource_key)],
-        }
+            return {"queues": queues, "jobs": self._registry.summaries(resource_key)}
 
     def active_snapshot(self) -> dict[str, Any]:
         """Return current jobs for the status view; events retain historical results."""
         resources: dict[str, dict[str, list[dict[str, Any]]]] = {}
-        for record in self._registry.list(active_only=True):
-            job = record.summary()
-            if job["status"] not in {"queued", "running"}:
-                continue  # The job finished after we took the list.
+        for job in self._registry.summaries(active_only=True):
             state = resources.setdefault(
                 job["resource"], {"running": [], "queued": []},
             )
@@ -336,9 +348,9 @@ class ResourceScheduler:
         if self._on_change is not None:
             self._on_change(self.active_snapshot())
 
-    def _refresh_positions(self, resource_key: str) -> None:
+    def _refresh_positions(self, resource_key: str, *, dequeued: str | None = None) -> None:
         queue = self._queues.get(resource_key, ())
-        self._registry.set_queue_positions([job_id for job_id, _ in queue])
+        self._registry.set_queue_positions([job_id for job_id, _ in queue], dequeued=dequeued)
 
     def close(self, *, drain_timeout: float = 30.0) -> list[str]:
         """Stop scheduling and wait for running jobs.
@@ -358,8 +370,15 @@ class ResourceScheduler:
         for worker in self._workers.values():
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
         self._parallel.shutdown(wait=False, cancel_futures=True)
-        for job in self._registry.list():
-            self._registry.cancel_if_queued(job.job_id)
+        with self._lock:
+            jobs = self._registry.list(active_only=True)
+            cancelled = {job.job_id for job in jobs if self._registry.cancel_if_queued(job.job_id)}
+            if cancelled:
+                for resource in self._queues:
+                    self._remove_queued(resource, cancelled)
+        if cancelled:
+            self._notify()
+        for job in jobs:
             self._registry.wait(job.job_id, timeout=max(0.0, deadline - time.monotonic()))
 
         unfinished = [
