@@ -83,6 +83,21 @@ class ProviderImageTests(unittest.TestCase):
                 self.assertEqual(str(encoded).count("receipt "), count)
             self.assertEqual(str(original).count("data:image/png"), count)
 
+    def test_window_keeps_responses_instructions_without_a_message_type(self):
+        _, url = image_url()
+        body = request(url, count=2)
+        items = body["input"]
+        items[0].pop("type")
+        items[:0] = [{"role": "system", "content": "Use the cameras."},
+                     {"role": "developer", "content": "Report the object color."}]
+        items[4]["output"][0]["text"] = "x" * 6000
+        items.append({"role": "user", "content": "What color is the mug?"})
+        policy = SlidingWindowPolicy(max_estimated_input_tokens=1000,
+                                     target_estimated_input_tokens=800, keep_recent_blocks=1)
+        selected = policy.select(ContextRequest.from_dict(body))
+        self.assertEqual(selected.dropped_item_ids, ("item_0003", "item_0004"))
+        self.assertEqual(selected.request.body["input"], items[:3] + items[5:])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,7 @@ class ContextBudgetExceeded(ValueError):
 @register_context_policy("sliding_window")
 class SlidingWindowPolicy:
     name = "sliding_window"
-    version = "4"
+    version = "5"
 
     def __init__(
         self,
@@ -302,7 +302,8 @@ def _build_blocks(items: tuple[Any, ...]) -> list[ContextBlock]:
         saw_output = False
 
     for index, item in enumerate(items):
-        item_type = item.get("type") if isinstance(item, dict) else None
+        # Responses input messages may specify only role and content.
+        item_type = item.get("type", "message") if isinstance(item, dict) else None
         role = item.get("role") if isinstance(item, dict) else None
 
         if item_type == "additional_tools" or (
