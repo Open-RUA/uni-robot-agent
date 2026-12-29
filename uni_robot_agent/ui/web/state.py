@@ -155,8 +155,11 @@ def project(events, snapshots, records, name):
         status = 'success' if outcome is True else 'failed' if outcome is False else 'finished'
         if result.get('accepted') is False or (outcome is None and result.get('error')):
             status = 'error'
-        if result.get('steps', native.get('steps')) is not None:
-            steps = result.get('steps', native.get('steps'))
+        # A saved summary can contain null metrics even when the environment recorded them.
+        for count in (result.get('steps'), native.get('steps'), native.get('native_steps')):
+            if count is not None:
+                steps = count
+                break
         if ended is None and started is not None and result.get('elapsed_s') is not None:
             ended = started + result['elapsed_s']
     elif records.get('supervisor', {}).get('state') in ('deployment_failed', 'environment_failed', 'episode_timeout', 'cancelled'):
@@ -168,9 +171,12 @@ def project(events, snapshots, records, name):
     # An archive with unfinished work must not animate indefinitely as a live run.
     if status not in ('starting', 'deploying', 'running', 'finishing'):
         queue = {}
+    score = result.get('score')
+    if score is None:
+        score = native.get('native_score')
     return dict(name=name, task=task, instruction=instruction, integration=integration, model=model,
         status=status, started_at=started, finished_at=ended, task_success=outcome,
-        score=result.get('score', native.get('native_score')), steps=steps, max_steps=budget,
+        score=score, steps=steps, max_steps=budget,
         episode_timeout_s=meta.get('episode_timeout_s', result.get('episode_timeout_s')), elapsed_s=result.get('elapsed_s'),
         failure_category=result.get('failure_category'), error=result.get('error') or meta.get('error') or records.get('supervisor', {}).get('error'),
         canonical_tool_source=canonical, calls=list(calls.values())[-1000:], batches=list(batches.values())[-500:],

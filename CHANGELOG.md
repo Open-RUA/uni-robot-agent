@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Show recorded environment scores and step counts in Web monitor replay
+  when the run summary omits them or stores them as null. Explicit zeros
+  in the summary still take precedence.
+
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Remove individually cancelled jobs from resource queues immediately and keep
