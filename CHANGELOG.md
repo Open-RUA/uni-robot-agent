@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Use the original capture time and snapshot ID for observation profile images
+  in the Web monitor. Reading an older observation keeps the latest camera
+  views on screen and its tool batch reachable on the timeline.
+
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Remove individually cancelled jobs from resource queues immediately and keep

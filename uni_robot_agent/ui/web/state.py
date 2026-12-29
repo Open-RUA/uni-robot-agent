@@ -8,6 +8,22 @@ def compact(value, limit=16000):
     return text if len(text) <= limit else text[:limit] + '\n… output truncated in monitor; full output remains in trajectory.jsonl'
 
 
+def _frame_source(output, timestamp):
+    output = output if isinstance(output, dict) else {}
+    observation = output.get('observation')
+    # A historical read carries the original capture time in the observation profile.
+    if not output.get('snapshot_id') and isinstance(observation, dict):
+        observation_id = observation.get('observation_id')
+        snapshot_id = observation.get('source_snapshot_id')
+        captured_at = observation.get('source_captured_at')
+        if (isinstance(observation_id, str) and observation_id
+                and isinstance(snapshot_id, str) and snapshot_id and type(captured_at) in (int, float)):
+            return {'timestamp': captured_at, 'snapshot_id': snapshot_id,
+                    'state_version': observation.get('source_state_version')}
+    return {'timestamp': output.get('captured_at', timestamp), 'snapshot_id': output.get('snapshot_id'),
+            'state_version': output.get('image_state_version')}
+
+
 def project(events, snapshots, records, name):
     meta, result = records.get('monitor', {}), records.get('result', {})
     native = records.get('native_outcome', {})
@@ -102,10 +118,9 @@ def project(events, snapshots, records, name):
                 c['batch_id'] = e['batch_id']
             for image in e.get('images', []):
                 if image.get('path'):
-                    frames.append(dict(id=f'event_{i}_{len(frames)}', timestamp=output.get('captured_at', t) if isinstance(output, dict) else t, camera=image.get('name', 'observation'),
-                        snapshot_id=output.get('snapshot_id') if isinstance(output, dict) else None,
-                        state_version=output.get('image_state_version') if isinstance(output, dict) else None,
-                        path=image['path'], batch_id=c.get('batch_id', ''), call_id=cid or '', association='tool output'))
+                    frames.append(dict(id=f'event_{i}_{len(frames)}', camera=image.get('name', 'observation'),
+                        path=image['path'], batch_id=c.get('batch_id', ''), call_id=cid or '',
+                        association='tool output', **_frame_source(output, t)))
         elif kind == 'ToolQueueSnapshot':
             queue = e.get('resources', {})
         elif kind == 'ModelRequest':

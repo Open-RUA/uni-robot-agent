@@ -4,7 +4,7 @@ export function bounds(state) {
   const times = viewFrames(state).map(f => f.timestamp).filter(Number.isFinite);
   const starts = [state.started_at, ...times, ...state.batches.map(b => b.timestamp)].filter(Number.isFinite);
   const start = starts.length ? Math.min(...starts) : 0;
-  return { start, end: Math.max(start, ...times, ...[state.finished_at].filter(Number.isFinite)) };
+  return { start, end: Math.max(start, ...starts, ...[state.finished_at].filter(Number.isFinite)) };
 }
 
 export function frameAt(frames, camera, time) {
