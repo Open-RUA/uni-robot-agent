@@ -123,6 +123,21 @@ custom strategy, `RunRecord` to read saved runs, and `setup()` / `deploy()` to o
 local services explicitly. See the [SDK guide](https://github.com/Open-RUA/uni-robot-agent/blob/main/docs/sdk.md) and
 [Python examples](https://github.com/Open-RUA/uni-robot-agent/tree/main/examples/sdk/).
 
+### Summarizing RoboDojo runs
+
+[![RoboDojo agent results across four skill groups](https://img.shields.io/badge/RoboDojo%20%C2%B7%20agents-4%20skill%20groups-6157A0)](https://physicalysis.com/rankings/agents/dojo#chart "View the results on Physicalysis")
+
+For a list of `RunResult` objects called `results`, count successes among accepted episodes with a verdict.
+Report the excluded count alongside the score so a missing verdict stays visible.
+
+```python
+scored = [r.task_success for r in results if r.accepted and r.task_success is not None]
+print(f"Scored {len(scored)} episodes, {sum(scored)} successful")
+print(f"{len(results) - len(scored)} excluded")
+```
+
+Record whether depth was enabled. When comparing with the [RoboDojo agent track](https://robodojo-benchmark.com/leaderboard#agent), check the task mix and observation settings first.
+
 <a id="dashboard"></a>
 
 ## Dashboard
