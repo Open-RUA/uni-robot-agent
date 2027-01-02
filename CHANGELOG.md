@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve Unicode line and paragraph separators inside streamed model text and
+  tool arguments when reading provider events.
+
 - Initialize the locked Fetch gripper command to zero in RoboUse so a first
   pose-only move or hold does not request the small gap measured at reset.
 - Remove individually cancelled jobs from resource queues immediately and keep
