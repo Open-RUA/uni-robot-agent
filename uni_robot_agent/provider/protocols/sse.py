@@ -8,10 +8,11 @@ def decode_events(
 ) -> tuple[list[dict[str, Any]], bool] | None:
     events: list[dict[str, Any]] = []
     has_done = False
-    for line in response.decode("utf-8", errors="replace").splitlines():
-        if not line.startswith("data:"):
+    # Only CR and LF delimit SSE lines. Unicode separators can be JSON text.
+    for line in response.splitlines():
+        if not line.startswith(b"data:"):
             continue
-        payload = line[5:].strip()
+        payload = line[5:].decode("utf-8", errors="replace").strip()
         if payload == "[DONE]":
             has_done = True
             continue
